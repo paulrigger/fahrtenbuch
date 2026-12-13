@@ -370,6 +370,8 @@
   .cc-head span { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
   .cc-kpi { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--muted); margin-top: 2px; }
   .cc-basis { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .consblk + .consblk { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line, rgba(127,127,127,.2)); }
+  .consblk .hbar { grid-template-columns: 64px 1fr auto; }
   .cc-kpi b { color: var(--ink); font-size: 17px; font-variant-numeric: tabular-nums; }
   .cbar { display: flex; gap: 2px; height: 14px; border-radius: 5px; overflow: hidden; margin: 10px 0 6px; }
   .cbar i { display: block; min-width: 3px; }
@@ -497,6 +499,7 @@
   <!-- Changelog: neueste Version oben. Wird im Update-Hinweis (aus der neuen Seite gelesen) und nach dem Update in der „Neu“-Karte angezeigt. -->
   <script type="application/json" id="changelog">
 [
+  { "v": "2.18", "items": ["Statistik: Verbrauch pro Monat (Schwitzkarre, inkl. laufendem Monat) und je Volltankung (Julia Brettner)"] },
   { "v": "2.17", "items": ["Update-Hinweis zeigt, was neu ist – nach dem Update erscheint diese Übersicht"] },
   { "v": "2.16", "items": ["Hinweis „Neue Version verfügbar“ mit Knopf zum Neuladen"] },
   { "v": "2.15", "items": ["Fahrtenbuch: Start- und Endzeit jeder Fahrt, auch beim Bearbeiten änderbar", "Statistik: Ø-Verbrauch je Auto – kWh/100 km (Wallbox) bzw. l/100 km (Volltankungen)"] },
@@ -691,7 +694,7 @@ var QS = new URLSearchParams(location.search);
 var KEY = QS.get('k') || sget('fb-key') || '';
 if (QS.get('k')) sset('fb-key', QS.get('k'));
 var ME = sget('fb-driver') || '';
-var APP_VERSION = '2.17';
+var APP_VERSION = '2.18';
 var API_MIN = '2.15';   // ältere API -> Hinweis im Fuß (reine App-Updates brauchen kein API-Update)
 var DEMO = QS.has('demo') || API_URL.indexOf('HIER_') >= 0;
 
@@ -730,7 +733,7 @@ function netErr() {
 function unwrap(d) { if (!d || d.ok === false) throw new Error((d && d.error) || 'Unbekannter Fehler'); return d; }
 
 /* ---------- Demo-Daten (?demo oder API_URL noch nicht gesetzt) ---------- */
-var MOCK = { ok: true, version: '2.17 (Demo)', drivers: ['Anna', 'Ben', 'Clara', 'David'], sheetUrl: '#',
+var MOCK = { ok: true, version: '2.18 (Demo)', drivers: ['Anna', 'Ben', 'Clara', 'David'], sheetUrl: '#',
   households: { Anna: 'PK', Ben: 'PK', Clara: 'TM', David: 'TM' }, hhLabels: { PK: 'Anna & Ben', TM: 'Clara & David' }, cars: [
   { sheet: 'Schwitzkarre', label: 'Schwitzkarre', open: true, driver: 'Ben', date: '01.01.2026', startKM: 10000, endKM: null, distance: null, lastKM: 10000, soc: 60, range: 220, socUpdated: '01.01.2026, 08:00', charging: { kw: 7.2, ageMin: 3 } },
   { sheet: 'Julia Brettner', label: 'Julia Brettner', open: false, driver: 'Anna', date: '01.01.2026', startKM: 50000, endKM: 50042, distance: 42, lastKM: 50042 }
@@ -772,13 +775,15 @@ function mockStats() {
     if (i === 10) costs.push({ m: m, car: 'Schwitzkarre', cat: 'Versicherung', amount: 497.84 });
   }
   var energy = [], tm = trips.filter(function (t) { return t.car === 'Schwitzkarre'; });
-  for (var k = 2; k >= 1; k--) {
+  for (var k = 8; k >= 0; k--) {
     var dk = new Date(d.getFullYear(), d.getMonth() - k, 1), mk = dk.getFullYear() + '-' + ('0' + (dk.getMonth() + 1)).slice(-2);
     var kmk = tm.filter(function (t) { return t.m === mk; }).reduce(function (a, t) { return a + t.km; }, 0);
-    energy.push({ m: mk, car: 'Schwitzkarre', unit: 'kWh', qty: Math.round(kmk * (0.17 + k * 0.02) * 1000) / 1000 });
+    var season = [0.24, 0.23, 0.2, 0.17, 0.155, 0.15, 0.155, 0.17, 0.2, 0.22, 0.235, 0.245][dk.getMonth()];
+    energy.push({ m: mk, car: 'Schwitzkarre', unit: 'kWh', qty: Math.round(kmk * season * 1000) / 1000, partial: !k });
   }
-  energy.push({ m: costs[costs.length - 2].m, car: 'Julia Brettner', unit: 'l', qty: 83.58, km: 1088 });
-  energy.push({ m: costs[costs.length - 1].m, car: 'Julia Brettner', unit: 'l', qty: 62.87, km: 735 });
+  var mA = monKey(new Date(d.getFullYear(), d.getMonth() - 3, 1)), mB = monKey(new Date(d.getFullYear(), d.getMonth() - 1, 1)), mC = monKey(d);
+  energy.push({ m: mB, car: 'Julia Brettner', unit: 'l', qty: 83.58, km: 1088, date: mB + '-28', from: mA + '-12' });
+  energy.push({ m: mC, car: 'Julia Brettner', unit: 'l', qty: 62.87, km: 735, date: mC + '-05', from: mB + '-28' });
   return { ok: true, trips: trips, costs: costs, energy: energy };
 }
 
@@ -1224,6 +1229,9 @@ function renderStats() {
       }).join('')
     + '<div class="note2">Ø-Verbrauch Schwitzkarre = Wallbox-kWh (Shelly, inkl. Ladeverluste und Standby, ohne öffentliches Laden) ÷ gefahrene km derselben Monate. Julia Brettner = getankte Liter zwischen zwei Volltankungen ÷ km dazwischen (nur Tankungen mit km-Stand und Litern).<br>Kosten = alle erfassten Ausgaben im Zeitraum (inkl. Versicherung). MG5-Ladekosten sind bis zur letzten manuellen Ladeabrechnung enthalten, danach monatlich über die Ladestation (Strompreis im Reiter „Sonstiges“).</div></div>';
 
+  // Verbrauch pro Monat / je Volltankung
+  h += consumptionCard(cars, inM);
+
   // Kosten nach Kategorie
   var cats = Object.keys(byCat).sort(function (a, b) { return byCat[b] - byCat[a]; }), cmax = cats.length ? byCat[cats[0]] : 1;
   h += '<div class="card2"><h4>Kosten nach Kategorie</h4><div class="sub">' + rangeTxt + '</div>'
@@ -1235,9 +1243,47 @@ function renderStats() {
   drawMonthChart(months, byM);
 }
 
+/* Verbrauch je Monat (Strom) bzw. je Volltankung (Sprit) */
+function consumptionRows(car, inM) {
+  var en = (STATS.energy || []).filter(function (x) { return x.car === car && inM[x.m]; });
+  if (!en.length) return [];
+  if (en[0].unit === 'kWh') {
+    return en.map(function (x) {
+      var km = STATS.trips.filter(function (t) { return t.car === car && t.m === x.m; }).reduce(function (a, t) { return a + t.km; }, 0);
+      return { lbl: monLbl(x.m, true), sort: x.m, qty: x.qty, km: km, val: km ? x.qty / km * 100 : null, partial: !!x.partial, unit: 'kWh' };
+    }).sort(function (a, b) { return a.sort < b.sort ? -1 : 1; });
+  }
+  return en.map(function (x) {
+    var d = (x.date || x.m + '-01').split('-'), f = (x.from || '').split('-');
+    return { lbl: d[2] + '.' + d[1] + '.', sort: x.date || x.m, qty: x.qty, km: x.km, val: x.km ? x.qty / x.km * 100 : null, unit: 'l',
+             range: (x.from ? f[2] + '.' + f[1] + '.' + f[0].slice(2) + ' – ' : '') + d[2] + '.' + d[1] + '.' + d[0].slice(2) };
+  }).sort(function (a, b) { return a.sort < b.sort ? -1 : 1; });
+}
+function consumptionCard(cars, inM) {
+  var blocks = cars.map(function (c) {
+    var rows = consumptionRows(c, inM).filter(function (r) { return r.val != null; });
+    if (!rows.length) return '';
+    var unit = rows[0].unit, max = Math.max.apply(null, rows.map(function (r) { return r.val; }));
+    var f1 = function (v) { return v.toLocaleString('de-AT', { minimumFractionDigits: 1, maximumFractionDigits: 1 }); };
+    var bars = rows.map(function (r) {
+      return '<div class="hbar"><span class="n">' + r.lbl + (r.partial ? '*' : '') + '</span>'
+        + '<span class="b" style="width:' + (r.val / max * 100) + '%;background:' + (unit === 'kWh' ? 'var(--energy)' : 'var(--cat-2)') + (r.partial ? ';opacity:.45' : '') + '"></span>'
+        + '<span class="val">' + f1(r.val) + ' ' + unit + '</span></div>';
+    }).join('');
+    var tbl = '<details class="tv"><summary>Als Tabelle</summary><table class="tbl" style="margin-top:6px"><tr><th>' + (unit === 'kWh' ? 'Monat' : 'Zeitraum') + '</th><th class="r">' + (unit === 'kWh' ? 'kWh' : 'Liter') + '</th><th class="r">km</th><th class="r">/100 km</th></tr>'
+      + rows.slice().reverse().map(function (r) {
+          return '<tr><td>' + (r.range || r.lbl + (r.partial ? '*' : '')) + '</td><td class="r">' + r.qty.toLocaleString('de-AT', { maximumFractionDigits: 1 }) + '</td><td class="r">' + fmt(Math.round(r.km)) + '</td><td class="r">' + f1(r.val) + '</td></tr>';
+        }).join('') + '</table></details>';
+    return '<div class="consblk"><div class="cc-head"><b>' + esc(c) + '</b><span>' + (unit === 'kWh' ? 'kWh / 100 km je Monat' : 'l / 100 km je Volltankung') + '</span></div>'
+      + bars + (rows.some(function (r) { return r.partial; }) ? '<div class="cc-basis">* laufender Monat, noch nicht abgerechnet</div>' : '') + tbl + '</div>';
+  }).filter(Boolean);
+  if (!blocks.length) return '';
+  return '<div class="card2"><h4>Verbrauch</h4><div class="sub">Strom: Wallbox-kWh ÷ km im Monat · Sprit: Liter ÷ km zwischen zwei Volltankungen</div>' + blocks.join('') + '</div>';
+}
+
 /* Ø-Verbrauch je Auto im Zeitraum: { val, unit, basis } oder null */
 function consumptionOf(car, inM) {
-  var en = (STATS.energy || []).filter(function (x) { return x.car === car && inM[x.m]; });
+  var en = (STATS.energy || []).filter(function (x) { return x.car === car && inM[x.m] && !x.partial; });
   if (!en.length) return null;
   var qty = 0, km = 0, unit = en[0].unit;
   if (unit === 'kWh') {

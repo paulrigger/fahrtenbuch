@@ -347,6 +347,7 @@ Gepflegt als [GitHub Issues](../../issues) mit den Milestones **Phase 1** und **
 
 | Version | Neu |
 |---|---|
+| **2.18 / API 2.16** | Statistik „Verbrauch“: kWh/100 km je Monat (inkl. laufendem Monat), l/100 km je Volltankung |
 | **2.17** | Changelog im Update-Hinweis und als „Neu in Version …“-Karte nach dem Update (Pflege: `<script id="changelog">` in `index.html`) |
 | **2.16** | Hinweis „Neue Version verfügbar“ mit Knopf „Neu laden“ (Prüfung beim Start, beim Zurückkehren in die App und alle 30 min) |
 | **2.15** | Start- und Endzeit im Fahrtenbuch (Spalte G, Anzeige und Bearbeitung in der App); Ø-Verbrauch je Auto in der Statistik (kWh/100 km aus Wallbox, l/100 km Volltankung → Volltankung) |

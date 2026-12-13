@@ -1,5 +1,5 @@
 /**
- * Fahrtenbuch API – v2.15 (eigenes Apps-Script-Projekt, läuft PARALLEL zur bestehenden Web-App)
+ * Fahrtenbuch API – v2.16 (eigenes Apps-Script-Projekt, läuft PARALLEL zur bestehenden Web-App)
  *
  * Bereitstellen als Web-App:  Ausführen als: Ich   |   Zugriff: Jeder
  * Einmalig: Funktion setup() ausführen -> API-Key steht im Log (Ausführungsprotokoll).
@@ -18,7 +18,7 @@ function sheetId_() {
   if (!id) throw new Error('SHEET_ID fehlt – in den Skripteigenschaften eintragen.');
   return id;
 }
-const VERSION = '2.15';
+const VERSION = '2.16';
 const MAX_TRIP_KM = 3000;
 // Personen und Haushalte kommen aus der Skripteigenschaft HOUSEHOLDS (JSON), z. B.
 //   {"Anna":"PK","Ben":"PK","Clara":"TM","David":"TM"}
@@ -1013,11 +1013,16 @@ function statsResponse_() {
  *   Sprit:  [{ m, car, unit:'l', qty, km }]                       je Intervall Volltankung → Volltankung (Liter + km-Stand)
  *           Teilbetankungen dazwischen werden mitgezählt; m = Monat der schließenden Volltankung */
 function consumption_() {
-  const out = [];
-  readMeterLog_().forEach(function (x) {
+  const out = [], log = readMeterLog_();
+  log.forEach(function (x) {
     if (x.kwh == null || x.kwh <= 0 || /startwert/i.test(x.note)) return;
     out.push({ m: x.day.slice(0, 7), car: 'Schwitzkarre', unit: 'kWh', qty: Math.round(x.kwh * 1000) / 1000 });
   });
+  // laufender Monat (noch nicht abgerechnet): aktueller Zählerstand − letzter Stichtag
+  const last = log[log.length - 1], cur = readMeterCur_(), m = today_().slice(0, 7);
+  if (last && cur && cur.kwh != null && last.day.slice(0, 7) < m && cur.kwh > last.kwhAbs) {
+    out.push({ m: m, car: 'Schwitzkarre', unit: 'kWh', qty: Math.round((cur.kwh - last.kwhAbs) * 1000) / 1000, partial: true });
+  }
   const byCar = {};
   readExpenses_().forEach(function (e) {
     if (e.cat !== 'Tanken' || e.status === 'Entwurf' || e.km == null) return;
@@ -1025,14 +1030,14 @@ function consumption_() {
   });
   Object.keys(byCar).forEach(function (car) {
     const list = byCar[car].sort(function (a, b) { return a.km - b.km || (a.full === b.full ? 0 : a.full ? 1 : -1) || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0); });   // gleicher km-Stand: Teilbetankung vor Volltankung
-    let anchor = null, liters = 0;
+    let anchor = null, anchorDate = '', liters = 0;
     list.forEach(function (e) {
       if (anchor != null) liters += e.liter || 0;
       if (!e.full) return;
       if (anchor != null && e.km > anchor && liters > 0 && e.km - anchor < 5000) {
-        out.push({ m: e.date.slice(0, 7), car: car, unit: 'l', qty: Math.round(liters * 100) / 100, km: e.km - anchor });
+        out.push({ m: e.date.slice(0, 7), car: car, unit: 'l', qty: Math.round(liters * 100) / 100, km: e.km - anchor, date: e.date, from: anchorDate });
       }
-      anchor = e.km; liters = 0;
+      anchor = e.km; anchorDate = e.date; liters = 0;
     });
   });
   return out;
