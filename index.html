@@ -683,6 +683,7 @@ var KEY = QS.get('k') || sget('fb-key') || '';
 if (QS.get('k')) sset('fb-key', QS.get('k'));
 var ME = sget('fb-driver') || '';
 var APP_VERSION = '2.16';
+var API_MIN = '2.15';   // ältere API -> Hinweis im Fuß (reine App-Updates brauchen kein API-Update)
 var DEMO = QS.has('demo') || API_URL.indexOf('HIER_') >= 0;
 
 /* ---------- API ---------- */
@@ -966,7 +967,7 @@ function load() {
     if (m !== MUT || PENDING) return;   // inzwischen geändert -> veraltete Antwort verwerfen
     STATE = d; renderMe();
     var apiV = String(d.version || '').replace(' (Demo)', '');
-    $('version').textContent = 'Version ' + APP_VERSION + (DEMO ? ' (Demo)' : apiV === APP_VERSION ? '' : ' · API ' + apiV + ' – bitte API aktualisieren');
+    $('version').textContent = 'Version ' + APP_VERSION + (DEMO ? ' (Demo)' : !apiV || !newer(API_MIN, apiV) ? '' : ' · API ' + apiV + ' – bitte API aktualisieren');
     render();
     if (!ME) openPicker(true);
   }).catch(function (e) {
