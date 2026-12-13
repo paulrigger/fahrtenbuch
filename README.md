@@ -347,6 +347,7 @@ Gepflegt als [GitHub Issues](../../issues) mit den Milestones **Phase 1** und **
 
 | Version | Neu |
 |---|---|
+| **2.16** | Hinweis „Neue Version verfügbar“ mit Knopf „Neu laden“ (Prüfung beim Start, beim Zurückkehren in die App und alle 30 min) |
 | **2.15** | Start- und Endzeit im Fahrtenbuch (Spalte G, Anzeige und Bearbeitung in der App); Ø-Verbrauch je Auto in der Statistik (kWh/100 km aus Wallbox, l/100 km Volltankung → Volltankung) |
 | **2.14** | Sheet öffnen mit Wiederholung; Fahrt ohne Ende als Problem |
 | **2.13** | Ladeleistung der Wallbox: „Lädt · x kW“ auf der Schwitzkarre-Karte und in Sonstiges → Ladestation |

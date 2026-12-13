@@ -463,6 +463,16 @@
            display: flex; align-items: center; gap: 8px; transition: transform .3s cubic-bezier(.2,.8,.2,1), visibility .3s; z-index: 20; max-width: 90vw; text-align: center; }
   .toast.show { transform: translate(-50%, 0); visibility: visible; }
   .toast.err { background: var(--classic-crimson); color: #ffffff; }
+  .updbar { position: fixed; left: 50%; transform: translate(-50%, 0); top: max(12px, env(safe-area-inset-top)); z-index: 19;
+            width: min(440px, calc(100vw - 24px)); display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px;
+            background: var(--primary); color: var(--primary-ink); border-radius: var(--r-md); font-size: 14.5px; font-weight: 600;
+            box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+  .updbar[hidden] { display: none; }
+  .updbar span { flex: 1; min-width: 0; }
+  .updbar small { display: block; font-weight: 500; opacity: .8; font-size: 12.5px; }
+  .updbar button { border: 0; border-radius: var(--r-sm); padding: 9px 12px; font: inherit; font-weight: 700; cursor: pointer; }
+  .updbar .go { background: var(--primary-ink); color: var(--primary); }
+  .updbar .x { background: transparent; color: inherit; padding: 9px 6px; opacity: .8; }
 </style>
 </head>
 <body>
@@ -657,6 +667,8 @@
 </div>
 
 <div class="toast" id="toast"></div>
+<div class="updbar" id="updbar" hidden role="status"><span>Neue Version verfügbar<small id="upd-v"></small></span>
+  <button class="go" onclick="applyUpdate()">Neu laden</button><button class="x" aria-label="Später" onclick="UPD.later = UPD.v; $('updbar').hidden = true">✕</button></div>
 
 <script>
 /* ---------- Konfiguration ---------- */
@@ -670,7 +682,7 @@ var QS = new URLSearchParams(location.search);
 var KEY = QS.get('k') || sget('fb-key') || '';
 if (QS.get('k')) sset('fb-key', QS.get('k'));
 var ME = sget('fb-driver') || '';
-var APP_VERSION = '2.15';
+var APP_VERSION = '2.16';
 var DEMO = QS.has('demo') || API_URL.indexOf('HIER_') >= 0;
 
 /* ---------- API ---------- */
@@ -708,7 +720,7 @@ function netErr() {
 function unwrap(d) { if (!d || d.ok === false) throw new Error((d && d.error) || 'Unbekannter Fehler'); return d; }
 
 /* ---------- Demo-Daten (?demo oder API_URL noch nicht gesetzt) ---------- */
-var MOCK = { ok: true, version: '2.15 (Demo)', drivers: ['Anna', 'Ben', 'Clara', 'David'], sheetUrl: '#',
+var MOCK = { ok: true, version: '2.16 (Demo)', drivers: ['Anna', 'Ben', 'Clara', 'David'], sheetUrl: '#',
   households: { Anna: 'PK', Ben: 'PK', Clara: 'TM', David: 'TM' }, hhLabels: { PK: 'Anna & Ben', TM: 'Clara & David' }, cars: [
   { sheet: 'Schwitzkarre', label: 'Schwitzkarre', open: true, driver: 'Ben', date: '01.01.2026', startKM: 10000, endKM: null, distance: null, lastKM: 10000, soc: 60, range: 220, socUpdated: '01.01.2026, 08:00', charging: { kw: 7.2, ageMin: 3 } },
   { sheet: 'Julia Brettner', label: 'Julia Brettner', open: false, driver: 'Anna', date: '01.01.2026', startKM: 50000, endKM: 50042, distance: 42, lastKM: 50042 }
@@ -2172,6 +2184,32 @@ setInterval(function () { if (!document.hidden && !DLG && !XF && !CUR_ORD) { loa
 setInterval(function () { if (!document.hidden && !TF) checkTrips(); }, 300000);   // Fahrtenbuch-Probleme alle 5 min
 checkTrips();   // alle 60 s still aktualisieren
 document.addEventListener('visibilitychange', function () { if (!document.hidden && !DLG && !XF && !CUR_ORD) { load(); loadExp(); } });
+
+/* ---------- Update-Hinweis: neue App-Version auf GitHub Pages? ----------
+   Holt index.html ohne Cache und vergleicht APP_VERSION. Prüft beim Start, beim Zurückkehren in die App
+   (höchstens alle 5 min) und alle 30 min. GitHub Pages cached bis ~10 min, danach ist die neue Version sichtbar. */
+var UPD = { last: 0, v: null, later: null };
+function checkUpdate(force) {
+  if (!/^https?:/.test(location.protocol) || (!force && Date.now() - UPD.last < 300000)) return;
+  UPD.last = Date.now();
+  fetch(location.pathname + '?upd=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) {
+    var m = /var APP_VERSION = '([\d.]+)'/.exec(t || '');
+    if (!m || !newer(m[1], APP_VERSION) || m[1] === UPD.later) return;
+    UPD.v = m[1]; $('upd-v').textContent = 'Version ' + APP_VERSION + ' → ' + m[1]; $('updbar').hidden = false;
+  }).catch(function () {});
+}
+function newer(a, b) {
+  var x = a.split('.').map(Number), y = b.split('.').map(Number);
+  for (var i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
+  return false;
+}
+function applyUpdate() {
+  // Zugangsschlüssel (?k=…) bleibt in der URL; v= zwingt den Browser, die Seite frisch zu laden
+  var u = new URL(location.href); u.searchParams.set('v', UPD.v || Date.now()); location.replace(u.toString());
+}
+document.addEventListener('visibilitychange', function () { if (!document.hidden) checkUpdate(); });
+setInterval(function () { if (!document.hidden) checkUpdate(true); }, 1800000);
+setTimeout(function () { checkUpdate(true); }, 3000);
 if (['exp', 'stats', 'misc'].indexOf(sget('fb-view')) >= 0) showView(sget('fb-view'));
 </script>
 </body>
