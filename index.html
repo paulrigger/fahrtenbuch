@@ -464,11 +464,14 @@
   .toast.show { transform: translate(-50%, 0); visibility: visible; }
   .toast.err { background: var(--classic-crimson); color: #ffffff; }
   .updbar { position: fixed; left: 50%; transform: translate(-50%, 0); top: max(12px, env(safe-area-inset-top)); z-index: 19;
-            width: min(440px, calc(100vw - 24px)); display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px;
+            width: min(440px, calc(100vw - 24px)); padding: 10px 10px 10px 14px; max-height: 70vh; overflow: auto;
             background: var(--primary); color: var(--primary-ink); border-radius: var(--r-md); font-size: 14.5px; font-weight: 600;
             box-shadow: 0 6px 24px rgba(0,0,0,.25); }
   .updbar[hidden] { display: none; }
-  .updbar span { flex: 1; min-width: 0; }
+  .updbar .uhead { display: flex; align-items: center; gap: 10px; }
+  .updbar .uhead > span { flex: 1; min-width: 0; }
+  .updbar .ulog ul { margin: 8px 0 2px; padding-left: 18px; font-weight: 500; font-size: 13.5px; line-height: 1.45; }
+  .updbar .ulog small, .news small { opacity: .7; font-size: 11.5px; }
   .updbar small { display: block; font-weight: 500; opacity: .8; font-size: 12.5px; }
   .updbar button { border: 0; border-radius: var(--r-sm); padding: 9px 12px; font: inherit; font-weight: 700; cursor: pointer; }
   .updbar .go { background: var(--primary-ink); color: var(--primary); }
@@ -489,14 +492,18 @@
 
   <div class="news" id="news" hidden>
     <button class="x" aria-label="Schließen" onclick="hideNews()" data-i="x"></button>
-    <b><span data-i="sparkles"></span>Neu in Version 2.7</b>
-    <ul>
-      <li><b style="display:inline">Fahrtenbuch</b> unter „Sonstiges“: alle Einträge ansehen und korrigieren, Lücken direkt füllen</li>
-      <li>Ausgaben: <b style="display:inline">eigene Aufteilung</b>, z. B. 80/20 oder 90/10</li>
-      <li>Daueraufträge: Fälligkeitstag frei wählbar (z. B. am 15.)</li>
-      <li>„Sonstiges“ mit Menü: Auflösung simulieren, Strompreis, Siri-Kurzbefehle, Links</li>
-    </ul>
+    <div id="news-body"></div>
   </div>
+  <!-- Changelog: neueste Version oben. Wird im Update-Hinweis (aus der neuen Seite gelesen) und nach dem Update in der „Neu“-Karte angezeigt. -->
+  <script type="application/json" id="changelog">
+[
+  { "v": "2.17", "items": ["Update-Hinweis zeigt, was neu ist – nach dem Update erscheint diese Übersicht"] },
+  { "v": "2.16", "items": ["Hinweis „Neue Version verfügbar“ mit Knopf zum Neuladen"] },
+  { "v": "2.15", "items": ["Fahrtenbuch: Start- und Endzeit jeder Fahrt, auch beim Bearbeiten änderbar", "Statistik: Ø-Verbrauch je Auto – kWh/100 km (Wallbox) bzw. l/100 km (Volltankungen)"] },
+  { "v": "2.14", "items": ["Fahrt ohne Ende (danach schon weitere Fahrten) wird als Problem markiert", "Stabiler bei kurzen Google-Aussetzern"] },
+  { "v": "2.13", "items": ["Schwitzkarre zeigt „Lädt · x kW“, solange an der Wallbox geladen wird"] }
+]
+  </script>
 
   <section id="view-trips">
   <div id="cars"><div class="skeleton"></div><div class="skeleton" style="margin-top:14px"></div></div>
@@ -667,8 +674,10 @@
 </div>
 
 <div class="toast" id="toast"></div>
-<div class="updbar" id="updbar" hidden role="status"><span>Neue Version verfügbar<small id="upd-v"></small></span>
+<div class="updbar" id="updbar" hidden role="status">
+  <div class="uhead"><span>Neue Version verfügbar<small id="upd-v"></small></span>
   <button class="go" onclick="applyUpdate()">Neu laden</button><button class="x" aria-label="Später" onclick="UPD.later = UPD.v; $('updbar').hidden = true">✕</button></div>
+  <div class="ulog" id="upd-log"></div></div>
 
 <script>
 /* ---------- Konfiguration ---------- */
@@ -682,7 +691,7 @@ var QS = new URLSearchParams(location.search);
 var KEY = QS.get('k') || sget('fb-key') || '';
 if (QS.get('k')) sset('fb-key', QS.get('k'));
 var ME = sget('fb-driver') || '';
-var APP_VERSION = '2.16';
+var APP_VERSION = '2.17';
 var API_MIN = '2.15';   // ältere API -> Hinweis im Fuß (reine App-Updates brauchen kein API-Update)
 var DEMO = QS.has('demo') || API_URL.indexOf('HIER_') >= 0;
 
@@ -721,7 +730,7 @@ function netErr() {
 function unwrap(d) { if (!d || d.ok === false) throw new Error((d && d.error) || 'Unbekannter Fehler'); return d; }
 
 /* ---------- Demo-Daten (?demo oder API_URL noch nicht gesetzt) ---------- */
-var MOCK = { ok: true, version: '2.16 (Demo)', drivers: ['Anna', 'Ben', 'Clara', 'David'], sheetUrl: '#',
+var MOCK = { ok: true, version: '2.17 (Demo)', drivers: ['Anna', 'Ben', 'Clara', 'David'], sheetUrl: '#',
   households: { Anna: 'PK', Ben: 'PK', Clara: 'TM', David: 'TM' }, hhLabels: { PK: 'Anna & Ben', TM: 'Clara & David' }, cars: [
   { sheet: 'Schwitzkarre', label: 'Schwitzkarre', open: true, driver: 'Ben', date: '01.01.2026', startKM: 10000, endKM: null, distance: null, lastKM: 10000, soc: 60, range: 220, socUpdated: '01.01.2026, 08:00', charging: { kw: 7.2, ageMin: 3 } },
   { sheet: 'Julia Brettner', label: 'Julia Brettner', open: false, driver: 'Anna', date: '01.01.2026', startKM: 50000, endKM: 50042, distance: 42, lastKM: 50042 }
@@ -946,7 +955,7 @@ function batIcon(soc) {
 var ICON = { 'Julia Brettner': ic('van', 'x'), 'Schwitzkarre': ic('car', 'x') + '<span class="bolt">' + ic('zap', 'x') + '</span>' };
 document.querySelectorAll('[data-i]').forEach(function (el) { el.innerHTML = ic(el.getAttribute('data-i')); });
 var SUB  = { 'Julia Brettner': 'VW T5', 'Schwitzkarre': 'MG5 Elektro' };
-var NEWS_KEY = 'fb-news-2.7';
+var SEEN_KEY = 'fb-seen-version';
 
 function $(id) { return document.getElementById(id); }
 function fmt(n) { return n == null || isNaN(n) ? '–' : Number(n).toLocaleString('de-AT'); }
@@ -2147,8 +2156,33 @@ function toast(t, isErr, icon) {
   var el = $('toast'); el.innerHTML = ic(icon || (isErr ? 'alert' : 'check')) + '<span>' + esc(t) + '</span>'; el.className = 'toast show' + (isErr ? ' err' : '');
   clearTimeout(toastT); toastT = setTimeout(function () { el.className = 'toast' + (isErr ? ' err' : ''); }, 3200);
 }
-function hideNews() { $('news').hidden = true; sset(NEWS_KEY, '1'); }
-if (!sget(NEWS_KEY)) $('news').hidden = false;
+/* ---------- Changelog ---------- */
+function parseChangelog(html) {
+  var m = /<script type="application\/json" id="changelog">([\s\S]*?)<\/script>/.exec(html || '');
+  try { return m ? JSON.parse(m[1]) : []; } catch (e) { return []; }
+}
+var CHANGELOG = (function () { try { return JSON.parse($('changelog').textContent); } catch (e) { return []; } })();
+/* Einträge mit Version > from (und ≤ to), neueste zuerst; flach als [{v, t}] */
+function changesSince(list, from, to) {
+  var out = [];
+  list.forEach(function (e) { if (newer(e.v, from) && (!to || !newer(e.v, to))) e.items.forEach(function (t) { out.push({ v: e.v, t: t }); }); });
+  return out;
+}
+function changeListHTML(ch, max) {
+  var multi = ch.length && ch.some(function (c) { return c.v !== ch[0].v; });
+  return '<ul>' + ch.slice(0, max || 8).map(function (c) { return '<li>' + esc(c.t) + (multi ? ' <small>(' + c.v + ')</small>' : '') + '</li>'; }).join('')
+    + (ch.length > (max || 8) ? '<li>… und ' + (ch.length - (max || 8)) + ' weitere</li>' : '') + '</ul>';
+}
+function hideNews() { $('news').hidden = true; sset(SEEN_KEY, APP_VERSION); }
+(function () {
+  // „Neu in Version …“ einmal nach einem Update zeigen (beim allerersten Start nur die aktuelle Version)
+  var seen = sget(SEEN_KEY) || sget('fb-news-2.7') && '2.7' || '';
+  if (seen === APP_VERSION) return;
+  var ch = seen ? changesSince(CHANGELOG, seen, APP_VERSION) : changesSince(CHANGELOG, '0', APP_VERSION).filter(function (c) { return c.v === APP_VERSION; });
+  if (!ch.length) { sset(SEEN_KEY, APP_VERSION); return; }
+  $('news-body').innerHTML = '<b>' + ic('sparkles') + 'Neu in Version ' + APP_VERSION + '</b>' + changeListHTML(ch, 8);
+  $('news').hidden = false;
+})();
 
 /* iOS: Bildschirmtastatur überdeckt fixierte Bottom-Sheets -> Dialoge über die Tastatur schieben */
 (function keyboardAware() {
@@ -2196,7 +2230,10 @@ function checkUpdate(force) {
   fetch(location.pathname + '?upd=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) {
     var m = /var APP_VERSION = '([\d.]+)'/.exec(t || '');
     if (!m || !newer(m[1], APP_VERSION) || m[1] === UPD.later) return;
-    UPD.v = m[1]; $('upd-v').textContent = 'Version ' + APP_VERSION + ' → ' + m[1]; $('updbar').hidden = false;
+    UPD.v = m[1]; $('upd-v').textContent = 'Version ' + APP_VERSION + ' → ' + m[1];
+    var ch = changesSince(parseChangelog(t), APP_VERSION, m[1]);
+    $('upd-log').innerHTML = ch.length ? changeListHTML(ch, 6) : '';
+    $('updbar').hidden = false;
   }).catch(function () {});
 }
 function newer(a, b) {
