@@ -211,8 +211,8 @@ Alle Antworten sind JSON, Fehler immer als `{ "ok": false, "error": "…" }`.
 | Aufruf | Antwort |
 |---|---|
 | `?key=…&action=all` | `version`, `drivers`, `households`, `hhLabels`, `sheetUrl`, `cars[]` |
-| `?key=…&action=stats` | `trips[{m, car, p, h, km}]`, `costs[{m, car, cat, amount}]` (Monatswerte) |
-| `?key=…&action=trips&sheet=…` | `rows[{row, date, start, end, driver, p, h}]` in Sheet-Reihenfolge |
+| `?key=…&action=stats` | `trips[{m, car, p, h, km}]`, `costs[{m, car, cat, amount}]` (Monatswerte), `energy[{m, car, unit, qty, km?}]` (Verbrauch, ab 2.15) |
+| `?key=…&action=trips&sheet=…` | `rows[{row, date, t1, t2, d2, start, end, driver, p, h}]` in Sheet-Reihenfolge (t1/t2 = Start-/Endzeit, ab 2.15) |
 | `?key=…&action=misc` | `contract{start, assets[], ladeRatePct, equalPct}`, `prices[]`, `chargingPayer`, `charging[]`, `trips[]`, `sheetUrl`, `contractUrl` |
 | `?key=…&action=expenses` | `expenses[]`, `saldo`, `saldoProvisional`, `tankWindow`, `categories` |
 
@@ -262,7 +262,8 @@ Apps Script antwortet auf POST mit einer Weiterleitung – im HTTP-Request-Node 
 
 ## Datenmodell
 
-**Fahrtenbücher** (je Auto ein Tab): `Datum | Start-km | End-km | Differenz (=C-B) | Fahrer:in`
+**Fahrtenbücher** (je Auto ein Tab): `A Datum/Startzeit | B Start-km | C End-km | D Differenz (=C-B) | E Fahrer:in | F Prüfung (ARRAYFORMULA) | G Ende (Zeit)`  
+Startzeit 12:00:00 = Platzhalter (nur Datum bekannt). Spalte G schreibt die API ab 2.15 beim Beenden.
 
 **Tab `Buchungen`**
 
@@ -346,6 +347,8 @@ Gepflegt als [GitHub Issues](../../issues) mit den Milestones **Phase 1** und **
 
 | Version | Neu |
 |---|---|
+| **2.15** | Start- und Endzeit im Fahrtenbuch (Spalte G, Anzeige und Bearbeitung in der App); Ø-Verbrauch je Auto in der Statistik (kWh/100 km aus Wallbox, l/100 km Volltankung → Volltankung) |
+| **2.14** | Sheet öffnen mit Wiederholung; Fahrt ohne Ende als Problem |
 | **2.13** | Ladeleistung der Wallbox: „Lädt · x kW“ auf der Schwitzkarre-Karte und in Sonstiges → Ladestation |
 | **2.12** | Statistik „Gesamt“ robust gegen Tippfehler im Datum; unplausible Daten als Problem im Fahrtenbuch |
 | **2.11** | Wallbox-Zähler: Abrechnung am Monatsletzten aus `Wallbox-Data`, Tab `Zählerstände`, Anzeige und Handeingabe in der App |

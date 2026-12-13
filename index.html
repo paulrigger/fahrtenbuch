@@ -336,8 +336,9 @@
   html, body { overflow-x: hidden; }
   .fields > div, .fgroup, .card2, .kpi { min-width: 0; }
   input, select, textarea { min-width: 0; max-width: 100%; }
-  input[type="date"], input[type="datetime-local"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; text-align: left; }
-  input[type="date"]::-webkit-date-and-time-value, input[type="datetime-local"]::-webkit-date-and-time-value { text-align: left; }
+  input[type="date"], input[type="datetime-local"], input[type="time"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; text-align: left; }
+  input[type="date"]::-webkit-date-and-time-value, input[type="datetime-local"]::-webkit-date-and-time-value, input[type="time"]::-webkit-date-and-time-value { text-align: left; }
+  .ti .m .tm { display: block; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .seg button { min-width: 0; }
   .tblwrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .tbl td.r, .tbl th.r { white-space: nowrap; }
@@ -367,7 +368,8 @@
   .carcost:first-of-type { border-top: 0; padding-top: 4px; }
   .cc-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 16px; }
   .cc-head span { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
-  .cc-kpi { display: flex; gap: 18px; font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .cc-kpi { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .cc-basis { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
   .cc-kpi b { color: var(--ink); font-size: 17px; font-variant-numeric: tabular-nums; }
   .cbar { display: flex; gap: 2px; height: 14px; border-radius: 5px; overflow: hidden; margin: 10px 0 6px; }
   .cbar i { display: block; min-width: 3px; }
@@ -591,6 +593,10 @@
   <p class="sub" id="t-sub"></p>
   <div class="fgroup"><label for="t-date">Datum</label><input id="t-date" type="date"></div>
   <div class="fields fgroup">
+    <div><label for="t-t1">Start-Zeit</label><input id="t-t1" type="time"></div>
+    <div><label for="t-t2">End-Zeit</label><input id="t-t2" type="time"></div>
+  </div>
+  <div class="fields fgroup">
     <div><label for="t-start">Start-km</label><input id="t-start" type="text" inputmode="numeric" autocomplete="off" oninput="renderTF()"></div>
     <div><label for="t-end">End-km</label><input id="t-end" type="text" inputmode="numeric" autocomplete="off" oninput="renderTF()"></div>
   </div>
@@ -664,7 +670,7 @@ var QS = new URLSearchParams(location.search);
 var KEY = QS.get('k') || sget('fb-key') || '';
 if (QS.get('k')) sset('fb-key', QS.get('k'));
 var ME = sget('fb-driver') || '';
-var APP_VERSION = '2.14';
+var APP_VERSION = '2.15';
 var DEMO = QS.has('demo') || API_URL.indexOf('HIER_') >= 0;
 
 /* ---------- API ---------- */
@@ -702,7 +708,7 @@ function netErr() {
 function unwrap(d) { if (!d || d.ok === false) throw new Error((d && d.error) || 'Unbekannter Fehler'); return d; }
 
 /* ---------- Demo-Daten (?demo oder API_URL noch nicht gesetzt) ---------- */
-var MOCK = { ok: true, version: '2.14 (Demo)', drivers: ['Anna', 'Ben', 'Clara', 'David'], sheetUrl: '#',
+var MOCK = { ok: true, version: '2.15 (Demo)', drivers: ['Anna', 'Ben', 'Clara', 'David'], sheetUrl: '#',
   households: { Anna: 'PK', Ben: 'PK', Clara: 'TM', David: 'TM' }, hhLabels: { PK: 'Anna & Ben', TM: 'Clara & David' }, cars: [
   { sheet: 'Schwitzkarre', label: 'Schwitzkarre', open: true, driver: 'Ben', date: '01.01.2026', startKM: 10000, endKM: null, distance: null, lastKM: 10000, soc: 60, range: 220, socUpdated: '01.01.2026, 08:00', charging: { kw: 7.2, ageMin: 3 } },
   { sheet: 'Julia Brettner', label: 'Julia Brettner', open: false, driver: 'Anna', date: '01.01.2026', startKM: 50000, endKM: 50042, distance: 42, lastKM: 50042 }
@@ -743,7 +749,15 @@ function mockStats() {
     if (i === 8) costs.push({ m: m, car: 'Schwitzkarre', cat: 'Service', amount: 368.5 });
     if (i === 10) costs.push({ m: m, car: 'Schwitzkarre', cat: 'Versicherung', amount: 497.84 });
   }
-  return { ok: true, trips: trips, costs: costs };
+  var energy = [], tm = trips.filter(function (t) { return t.car === 'Schwitzkarre'; });
+  for (var k = 2; k >= 1; k--) {
+    var dk = new Date(d.getFullYear(), d.getMonth() - k, 1), mk = dk.getFullYear() + '-' + ('0' + (dk.getMonth() + 1)).slice(-2);
+    var kmk = tm.filter(function (t) { return t.m === mk; }).reduce(function (a, t) { return a + t.km; }, 0);
+    energy.push({ m: mk, car: 'Schwitzkarre', unit: 'kWh', qty: Math.round(kmk * (0.17 + k * 0.02) * 1000) / 1000 });
+  }
+  energy.push({ m: costs[costs.length - 2].m, car: 'Julia Brettner', unit: 'l', qty: 83.58, km: 1088 });
+  energy.push({ m: costs[costs.length - 1].m, car: 'Julia Brettner', unit: 'l', qty: 62.87, km: 735 });
+  return { ok: true, trips: trips, costs: costs, energy: energy };
 }
 
 var MOCKT = (function () {
@@ -756,7 +770,9 @@ var MOCKT = (function () {
       if (i === 6) km += 23;                       // Lücke
       var s = km; if (i === 11) s -= 6;             // Überschneidung
       var e = Math.min(s + len, cfg[2]); dt.setDate(dt.getDate() + (rnd() < .5 ? 1 : 0));
-      rows.push({ date: isoOf(dt), start: s, end: e, driver: i === 15 ? 'max.muster@example.com' : p, p: i === 15 ? null : p, h: i === 15 ? null : hh[p] });
+      var h1 = 6 + Math.floor(rnd() * 14), m1 = Math.floor(rnd() * 60), dur = Math.max(8, Math.round(len * 1.3));
+      var tA = ('0' + h1).slice(-2) + ':' + ('0' + m1).slice(-2), tB = ('0' + (h1 + Math.floor((m1 + dur) / 60))).slice(-2) + ':' + ('0' + ((m1 + dur) % 60)).slice(-2);
+      rows.push({ t1: i % 9 === 4 ? '' : tA, t2: i % 5 === 2 ? '' : tB, d2: isoOf(dt), date: isoOf(dt), start: s, end: e, driver: i === 15 ? 'max.muster@example.com' : p, p: i === 15 ? null : p, h: i === 15 ? null : hh[p] });
       km = e;
     }
     if (cfg[3]) rows.push({ date: isoOf(dt), start: km, end: null, driver: 'Ben', p: 'Ben', h: 'PK' });
@@ -770,7 +786,7 @@ function mockTrips(b) {
   if (b.action !== 'trips') {
     var idx = -1; rows.forEach(function (r, k) { if (r.row === +(b.action === 'tripInsert' ? b.afterRow : b.row)) idx = k; });
     if (idx < 0) throw new Error('Eintrag nicht gefunden – bitte neu laden.');
-    var nr = { date: b.date, start: +b.start, end: b.end === '' ? null : +b.end, driver: b.who, p: b.who, h: hh[b.who] };
+    var nr = { date: b.date, t1: b.t1 || '', t2: b.t2 || '', d2: b.date, start: +b.start, end: b.end === '' ? null : +b.end, driver: b.who, p: b.who, h: hh[b.who] };
     if (b.action === 'tripDelete') rows.splice(idx, 1);
     else if (b.action === 'tripInsert') rows.splice(idx + 1, 0, nr);
     else rows[idx] = nr;
@@ -1176,12 +1192,15 @@ function renderStats() {
           return '<div class="crow"><span><i style="background:' + catColor(x) + '"></i>' + esc(x) + '</span><span class="pc">' + Math.round(cc[x] / co * 100) + ' %</span>'
             + '<span class="val">' + eur0(cc[x]) + '</span><span class="per">' + (k ? (cc[x] / k * 100).toLocaleString('de-AT', { maximumFractionDigits: 1 }) + ' €' : '–') + '</span></div>';
         }).join('');
+        var cons = consumptionOf(c, inM);
         return '<div class="carcost"><div class="cc-head"><b>' + esc(c) + '</b><span>' + fkm(k) + '</span></div>'
-          + '<div class="cc-kpi"><span><b>' + eur0(co) + '</b> Kosten</span><span><b>' + (k ? (co / k * 100).toLocaleString('de-AT', { maximumFractionDigits: 1 }) + ' €' : '–') + '</b> pro 100 km</span></div>'
+          + '<div class="cc-kpi"><span><b>' + eur0(co) + '</b> Kosten</span><span><b>' + (k ? (co / k * 100).toLocaleString('de-AT', { maximumFractionDigits: 1 }) + ' €' : '–') + '</b> pro 100 km</span>'
+          + (cons ? '<span title="' + esc(cons.basis) + '"><b>' + cons.val.toLocaleString('de-AT', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' ' + cons.unit + '</b> Ø pro 100 km</span>' : '') + '</div>'
+          + (cons ? '<div class="cc-basis">Verbrauch ' + esc(cons.basis) + '</div>' : '')
           + (co > 0 ? bar + '<div class="crows"><div class="crow h"><span></span><span class="pc">Anteil</span><span class="val">Betrag</span><span class="per">/100 km</span></div>' + rows + '</div>'
                     : '<div class="empty">Keine Ausgaben im Zeitraum</div>') + '</div>';
       }).join('')
-    + '<div class="note2">Kosten = alle erfassten Ausgaben im Zeitraum (inkl. Versicherung). MG5-Ladekosten sind bis zur letzten manuellen Ladeabrechnung enthalten, danach monatlich über die Ladestation (Strompreis im Reiter „Sonstiges“).</div></div>';
+    + '<div class="note2">Ø-Verbrauch Schwitzkarre = Wallbox-kWh (Shelly, inkl. Ladeverluste und Standby, ohne öffentliches Laden) ÷ gefahrene km derselben Monate. Julia Brettner = getankte Liter zwischen zwei Volltankungen ÷ km dazwischen (nur Tankungen mit km-Stand und Litern).<br>Kosten = alle erfassten Ausgaben im Zeitraum (inkl. Versicherung). MG5-Ladekosten sind bis zur letzten manuellen Ladeabrechnung enthalten, danach monatlich über die Ladestation (Strompreis im Reiter „Sonstiges“).</div></div>';
 
   // Kosten nach Kategorie
   var cats = Object.keys(byCat).sort(function (a, b) { return byCat[b] - byCat[a]; }), cmax = cats.length ? byCat[cats[0]] : 1;
@@ -1192,6 +1211,24 @@ function renderStats() {
 
   $('st-body').innerHTML = h;
   drawMonthChart(months, byM);
+}
+
+/* Ø-Verbrauch je Auto im Zeitraum: { val, unit, basis } oder null */
+function consumptionOf(car, inM) {
+  var en = (STATS.energy || []).filter(function (x) { return x.car === car && inM[x.m]; });
+  if (!en.length) return null;
+  var qty = 0, km = 0, unit = en[0].unit;
+  if (unit === 'kWh') {
+    var ms = {};
+    en.forEach(function (x) { qty += x.qty; ms[x.m] = 1; });
+    STATS.trips.forEach(function (t) { if (t.car === car && ms[t.m]) km += t.km; });
+    var ml = Object.keys(ms).sort();
+    if (!km) return null;
+    return { val: qty / km * 100, unit: 'kWh', basis: 'aus ' + fmt(Math.round(qty)) + ' kWh / ' + fkm(km) + ' (' + (ml.length === 1 ? monLbl(ml[0], true) : monLbl(ml[0], true) + ' – ' + monLbl(ml[ml.length - 1], true)) + ')' };
+  }
+  en.forEach(function (x) { qty += x.qty; km += x.km || 0; });
+  if (!km) return null;
+  return { val: qty / km * 100, unit: 'l', basis: 'aus ' + en.length + ' Volltankung' + (en.length > 1 ? 'en' : '') + ' · ' + qty.toLocaleString('de-AT', { maximumFractionDigits: 1 }) + ' l / ' + fkm(km) };
 }
 
 // Kategorie-Farben: Referenzpalette (dataviz), Stapelreihenfolge = Slot-Reihenfolge
@@ -1615,8 +1652,16 @@ function tbItem(r, i) {
   var who = r.p ? '<i class="dot" style="background:var(--c-' + r.h.toLowerCase() + ')"></i>' + esc(r.p)
                 : '<span class="tag">unbekannt</span> ' + esc(r.driver || '–');
   return '<div class="ti' + (r.badDate ? ' baddate' : '') + '" onclick="openTrip(' + i + ')">' + tbDate(r)
-    + '<div class="m"><b>' + who + '</b><span>' + fmt(r.start) + ' → ' + (r.end == null ? '…' : fmt(r.end)) + '</span></div>'
+    + '<div class="m"><b>' + who + '</b><span>' + fmt(r.start) + ' → ' + (r.end == null ? '…' : fmt(r.end)) + '</span>' + tbTimes(r) + '</div>'
     + '<div class="r">' + (km == null ? (r.open ? '<span class="tag bad">ohne Ende</span>' : '<span class="tag">unterwegs</span>') : '<b>' + fmt(km) + ' km</b>') + '</div></div>';
+}
+/* Uhrzeiten: "07:15 – 08:10", nur Ende bekannt / Direkt-Eintrag: "bis 08:10", Ende am Folgetag: "(+1)" */
+function tbTimes(r) {
+  var t1 = r.t1 || '', t2 = r.t2 || '';
+  if (!t1 && !t2) return '';
+  var next = t2 && r.d2 && r.date && r.d2 > r.date ? ' (+1)' : '';
+  var txt = t1 && t2 && t1 !== t2 ? t1 + ' – ' + t2 + next : t2 ? 'bis ' + t2 + next : 'ab ' + t1;
+  return '<span class="tm">' + txt + ' Uhr</span>';
 }
 function tbIssue(r, i) {
   var x = r.issue;
@@ -1633,13 +1678,14 @@ function openTrip(i, fillGap) {
   if (fillGap) {
     var pv = d.rows[r.issue.prev];
     TF = { mode: 'insert', afterRow: pv.row, expect: { start: pv.start, end: pv.end }, date: r.date || r.prevDate || todayISO(),
-           start: r.issue.from, end: r.issue.to, who: '' };
+           start: r.issue.from, end: r.issue.to, who: '', t1: '', t2: '' };
   } else {
     TF = { mode: 'edit', row: r.row, expect: { start: r.start, end: r.end }, date: r.date || r.prevDate || '', start: r.start, end: r.end, who: r.p || '',
-           last: i === d.rows.length - 1 };
+           last: i === d.rows.length - 1, t1: r.t1 && r.t1 !== r.t2 ? r.t1 : '', t2: r.t2 || '' };
   }
   $('t-title').textContent = TF.mode === 'insert' ? 'Lücke eintragen' : 'Fahrt bearbeiten';
   $('t-sub').textContent = TB.car + (TF.mode === 'edit' && !r.p && r.driver ? ' · bisher eingetragen: ' + r.driver : '');
+  $('t-t1').value = TF.t1; $('t-t2').value = TF.t2;
   $('t-date').value = TF.date; $('t-start').value = TF.start == null ? '' : TF.start; $('t-end').value = TF.end == null ? '' : TF.end;
   $('t-del').style.display = TF.mode === 'edit' ? '' : 'none';
   $('t-msg').className = 'msg'; $('t-ok').disabled = false;
@@ -1664,7 +1710,7 @@ function saveTrip() {
           : (e == null && !(TF.mode === 'edit' && TF.last)) ? 'Bitte den End-km-Stand eingeben.'
           : (e != null && e < s) ? 'End-km ist kleiner als Start-km.' : !TF.who ? 'Bitte auswählen, wer gefahren ist.' : null;
   if (err) { $('t-msg').className = 'msg err'; $('t-msg').textContent = err; return; }
-  var body = { action: TF.mode === 'insert' ? 'tripInsert' : 'tripEdit', sheet: TB.car, expect: TF.expect, date: date, start: s, end: e == null ? '' : e, who: TF.who };
+  var body = { action: TF.mode === 'insert' ? 'tripInsert' : 'tripEdit', sheet: TB.car, expect: TF.expect, date: date, t1: $('t-t1').value || '', t2: e == null ? '' : ($('t-t2').value || ''), start: s, end: e == null ? '' : e, who: TF.who };
   if (TF.mode === 'insert') body.afterRow = TF.afterRow; else body.row = TF.row;
   $('t-ok').disabled = true;
   var isIns = TF.mode === 'insert';

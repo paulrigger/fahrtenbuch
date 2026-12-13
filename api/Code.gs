@@ -1,5 +1,5 @@
 /**
- * Fahrtenbuch API – v2.14 (eigenes Apps-Script-Projekt, läuft PARALLEL zur bestehenden Web-App)
+ * Fahrtenbuch API – v2.15 (eigenes Apps-Script-Projekt, läuft PARALLEL zur bestehenden Web-App)
  *
  * Bereitstellen als Web-App:  Ausführen als: Ich   |   Zugriff: Jeder
  * Einmalig: Funktion setup() ausführen -> API-Key steht im Log (Ausführungsprotokoll).
@@ -18,7 +18,7 @@ function sheetId_() {
   if (!id) throw new Error('SHEET_ID fehlt – in den Skripteigenschaften eintragen.');
   return id;
 }
-const VERSION = '2.14';
+const VERSION = '2.15';
 const MAX_TRIP_KM = 3000;
 // Personen und Haushalte kommen aus der Skripteigenschaft HOUSEHOLDS (JSON), z. B.
 //   {"Anna":"PK","Ben":"PK","Clara":"TM","David":"TM"}
@@ -200,6 +200,7 @@ function endTrip_(sheetName, endKM, startKM, driver) {
       checkTrip_(start, end);
       if (start !== st.startKM) sh.getRange(st.row, 2).setValue(start);
       sh.getRange(st.row, 3).setValue(end);
+      sh.getRange(st.row, END_COL).setValue(new Date());
       setDiffFormula_(sh, st.row);
       return { ok: true, mode: 'closed', sheet: sheetName, start: start, end: end, distance: end - start };
     }
@@ -208,7 +209,9 @@ function endTrip_(sheetName, endKM, startKM, driver) {
     const start = isEmpty_(startKM) ? st.lastKM : toKM_(startKM, 'Start-KM');
     const warn = checkStart_(start, st.lastKM);
     checkTrip_(start, end);
-    sh.getRange(st.row + 1, 1, 1, 5).setValues([[new Date(), start, end, '', resolveDriver_(driver)]]);
+    const now = new Date();
+    sh.getRange(st.row + 1, 1, 1, 5).setValues([[now, start, end, '', resolveDriver_(driver)]]);
+    sh.getRange(st.row + 1, END_COL).setValue(now);
     setDiffFormula_(sh, st.row + 1);
     return { ok: true, mode: 'direct', sheet: sheetName, start: start, end: end, distance: end - start, warning: warn };
   });
@@ -261,6 +264,22 @@ function checkTrip_(start, end) {
 }
 
 /** Spalte D als Formel =Cx-Bx, damit Korrekturen an B/C automatisch durchrechnen */
+/** Spalte G "Ende (Zeit)": Zeitpunkt, an dem die Fahrt beendet wurde (ab v2.15).
+ *  Spalte A enthält den Startzeitpunkt; 12:00:00 = Platzhalter (nur Datum bekannt). */
+const END_COL = 7;
+function timeOf_(v, tz) {
+  if (!(v instanceof Date)) return '';
+  if (v.getHours() === 12 && v.getMinutes() === 0 && v.getSeconds() === 0 && v.getMilliseconds() === 0) return '';
+  return Utilities.formatDate(v, tz, 'HH:mm');
+}
+function atTime_(iso, hm) {
+  const p = ymd_(iso), m = String(hm || '').match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  const h = +m[1], mi = +m[2];
+  if (h > 23 || mi > 59) throw new Error('Ungültige Uhrzeit: ' + hm);
+  return new Date(p.y, p.m - 1, p.d, h, mi);
+}
+
 function setDiffFormula_(sh, row) {
   sh.getRange(row, 4).setFormula('=C' + row + '-B' + row);
 }
@@ -978,17 +997,52 @@ function statsResponse_() {
     const k = e.date.slice(0, 7) + '|' + e.car + '|' + e.cat;
     (costs[k] = costs[k] || { m: e.date.slice(0, 7), car: e.car, cat: e.cat, amount: 0 }).amount += e.amount;
   });
+  let energy = [];
+  try { energy = consumption_(); } catch (e) {}
   return {
     ok: true,
     trips: statsTrips_(),
-    costs: Object.keys(costs).map(function (k) { const c = costs[k]; c.amount = Math.round(c.amount * 100) / 100; return c; })
+    costs: Object.keys(costs).map(function (k) { const c = costs[k]; c.amount = Math.round(c.amount * 100) / 100; return c; }),
+    energy: energy
   };
+}
+
+/** Verbrauchsdaten für Ø kWh/100 km bzw. Ø l/100 km (v2.15)
+ *   Strom:  [{ m, car:'Schwitzkarre', unit:'kWh', qty }]           je abgerechnetem Wallbox-Monat (Tab Zählerstände, ohne Startwert)
+ *           -> Frontend teilt durch die km desselben Monats laut Fahrtenbuch
+ *   Sprit:  [{ m, car, unit:'l', qty, km }]                       je Intervall Volltankung → Volltankung (Liter + km-Stand)
+ *           Teilbetankungen dazwischen werden mitgezählt; m = Monat der schließenden Volltankung */
+function consumption_() {
+  const out = [];
+  readMeterLog_().forEach(function (x) {
+    if (x.kwh == null || x.kwh <= 0 || /startwert/i.test(x.note)) return;
+    out.push({ m: x.day.slice(0, 7), car: 'Schwitzkarre', unit: 'kWh', qty: Math.round(x.kwh * 1000) / 1000 });
+  });
+  const byCar = {};
+  readExpenses_().forEach(function (e) {
+    if (e.cat !== 'Tanken' || e.status === 'Entwurf' || e.km == null) return;
+    (byCar[e.car] = byCar[e.car] || []).push(e);
+  });
+  Object.keys(byCar).forEach(function (car) {
+    const list = byCar[car].sort(function (a, b) { return a.km - b.km || (a.full === b.full ? 0 : a.full ? 1 : -1) || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0); });   // gleicher km-Stand: Teilbetankung vor Volltankung
+    let anchor = null, liters = 0;
+    list.forEach(function (e) {
+      if (anchor != null) liters += e.liter || 0;
+      if (!e.full) return;
+      if (anchor != null && e.km > anchor && liters > 0 && e.km - anchor < 5000) {
+        out.push({ m: e.date.slice(0, 7), car: car, unit: 'l', qty: Math.round(liters * 100) / 100, km: e.km - anchor });
+      }
+      anchor = e.km; liters = 0;
+    });
+  });
+  return out;
 }
 
 // ================================================================ Fahrtenbuch-Einträge (v2.7)
 //
-// GET  action=trips&sheet=<Auto>  -> rows[{row, date, start, end, driver, p, h}] in Sheet-Reihenfolge
-// POST tripEdit   {sheet, row, expect:{start,end}, date, start, end, who}
+// GET  action=trips&sheet=<Auto>  -> rows[{row, date, t1, t2, d2, start, end, driver, p, h}] in Sheet-Reihenfolge
+//      t1 = Startzeit (Spalte A, '' wenn nur Datum), t2/d2 = Endzeit/-datum (Spalte G)
+// POST tripEdit   {sheet, row, expect:{start,end}, date, t1?, t2?, start, end, who}
 //      tripInsert {sheet, afterRow, expect:{start,end}, date, start, end, who}   (z. B. Lücke füllen)
 //      tripDelete {sheet, row, expect:{start,end}}
 // "expect" schützt vor Änderungen an einer inzwischen verschobenen Zeile.
@@ -998,12 +1052,14 @@ function tripsResponse_(sheetName) {
   const sh = sheet_(sheetName), n = sh.getLastRow(), tz = Session.getScriptTimeZone();
   const rows = [];
   if (n >= 2) {
-    sh.getRange(2, 1, n - 1, 5).getValues().forEach(function (r, i) {
+    sh.getRange(2, 1, n - 1, END_COL).getValues().forEach(function (r, i) {
       const s = num_(r[1]), e = num_(r[2]);
       if (s == null && e == null && isEmpty_(r[4])) return;
       const drv = String(r[4] || '').trim();
       const p = DRIVERS.filter(function (d) { return drv.toLowerCase().indexOf(d.toLowerCase()) >= 0; })[0] || null;
       rows.push({ row: i + 2, date: r[0] instanceof Date ? Utilities.formatDate(r[0], tz, 'yyyy-MM-dd') : fmtDate_(String(r[0] || '').trim()),
+                  t1: timeOf_(r[0], tz), t2: r[END_COL - 1] instanceof Date ? Utilities.formatDate(r[END_COL - 1], tz, 'HH:mm') : '',
+                  d2: r[END_COL - 1] instanceof Date ? Utilities.formatDate(r[END_COL - 1], tz, 'yyyy-MM-dd') : '',
                   start: s, end: e, driver: drv, p: p, h: p ? HOUSEHOLDS[p] : null });
     });
   }
@@ -1017,7 +1073,7 @@ function tripAction_(action, d, driver) {
     const sh = sheet_(sheetName);
     const row = Math.round(num_(action === 'tripInsert' ? d.afterRow : d.row));
     if (!(row >= 2 && row <= sh.getLastRow())) throw new Error('Eintrag nicht gefunden – bitte neu laden.');
-    const cur = sh.getRange(row, 1, 1, 5).getValues()[0];
+    const cur = sh.getRange(row, 1, 1, END_COL).getValues()[0];
     const ex = d.expect || {};
     const same = function (a, b) { return (num_(a) == null && num_(b) == null) || num_(a) === num_(b); };
     if (!same(cur[1], ex.start) || !same(cur[2], ex.end)) throw new Error('Der Eintrag wurde inzwischen geändert – bitte neu laden.');
@@ -1033,10 +1089,21 @@ function tripAction_(action, d, driver) {
     if (!endEmpty) checkTrip_(start, end);
     const iso = fmtDate_(d.date);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) throw new Error('Bitte ein gültiges Datum wählen.');
-    const p = ymd_(iso), date = new Date(p.y, p.m - 1, p.d, 12);
+    const p = ymd_(iso), tz = Session.getScriptTimeZone();
+    const isEdit = action === 'tripEdit';
+    // Startzeit: angegeben > bisherige Zeit (gleicher Tag) > 12:00 als Platzhalter
+    let date = atTime_(iso, d.t1);
+    if (!date && isEdit && !('t1' in d) && cur[0] instanceof Date && Utilities.formatDate(cur[0], tz, 'yyyy-MM-dd') === iso) date = cur[0];
+    if (!date) date = new Date(p.y, p.m - 1, p.d, 12);
+    // Endzeit: angegeben (vor Start → Folgetag) > bisherige (nur beim Bearbeiten, wenn nicht mitgeschickt) > leer
+    let endAt = atTime_(iso, d.t2);
+    if (endAt && endAt < date) endAt = new Date(endAt.getTime() + 864e5);
+    if (!endAt && isEdit && !('t2' in d) && cur[END_COL - 1] instanceof Date) endAt = cur[END_COL - 1];
+    if (endEmpty) endAt = null;
     let target = row;
     if (action === 'tripInsert') { sh.insertRowAfter(row); target = row + 1; }
     sh.getRange(target, 1, 1, 5).setValues([[date, start, end, '', who]]);
+    sh.getRange(target, END_COL).setValue(endAt || '');
     if (endEmpty) sh.getRange(target, 4).setValue(''); else setDiffFormula_(sh, target);
   });
   try { writeComputed_(); } catch (e) {}
